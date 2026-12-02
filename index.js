@@ -12,11 +12,14 @@
  * (`connection.authenticatedUrl`). A LAN browser consequently never carries —
  * or sees — the token.
  *
- * The rewrite is gated: only requests whose own `Host` (and, when present,
- * `Origin`) names this bridge's published LAN authority are admitted, so a
- * page on another origin cannot use the bridge as a confused deputy, and a
- * rebound DNS name cannot reach it at all. Once admitted, a LAN device holds
- * owner rights by design — the settings page states that explicitly.
+ * There is no admission check: every request that reaches the listener is
+ * forwarded, whatever its `Host` or `Origin`. That is deliberate — the LAN
+ * port is unauthenticated by design, so anyone who can reach it holds owner
+ * rights either way, and the check only stood in the way of port-forwarded and
+ * reverse-proxied addresses. The consequence must be stated plainly: a web page
+ * open in any browser that can reach this port can drive the bridge, including
+ * through `new WebSocket('ws://<lan>:<port>/api/remote.mux')`, which CORS never
+ * inspects. Enable only on a trusted network.
  */
 import http from 'node:http'
 import net from 'node:net'
@@ -146,8 +149,6 @@ export function apply(ctx, config) {
   let target = null
   let cookie = null
   let exchanging = null
-  let admittedHosts = null
-  let admittedOrigins = null
   let listening = false
   let failure = null
   let disposed = false
@@ -166,50 +167,6 @@ export function apply(ctx, config) {
       ? `[${url.hostname}]:${String(port)}`
       : `${url.hostname}:${String(port)}`
     return { hostname, port, authority, origin }
-  }
-
-  /** Authorities this bridge publishes: what a LAN browser may legitimately name. */
-  function publishedAuthorities() {
-    const port = settings.listenPort
-    const hosts = new Set(['127.0.0.1', 'localhost'])
-    const configured = settings.listenHost
-    if (configured === '0.0.0.0' || configured === '::') {
-      for (const list of Object.values(os.networkInterfaces())) {
-        for (const info of list ?? []) {
-          if (info.internal) continue
-          if (info.family === 'IPv4') hosts.add(info.address)
-          else if (info.family === 'IPv6' && !/^fe80:/i.test(info.address)) hosts.add(`[${info.address}]`)
-        }
-      }
-    } else if (net.isIPv6(configured)) {
-      hosts.add(`[${configured}]`)
-    } else {
-      hosts.add(configured)
-    }
-    const self = os.hostname().toLowerCase()
-    if (self !== '') {
-      hosts.add(self)
-      hosts.add(`${self}.local`)
-    }
-    const authorities = new Set([...hosts].map((host) => `${host}:${String(port)}`.toLowerCase()))
-    return { authorities, origins: new Set([...authorities].map((value) => `http://${value}`)) }
-  }
-
-  /**
-   * Whether a request names this bridge rather than some other origin. Both
-   * fences matter: `Host` stops DNS rebinding and `Origin` stops a foreign page
-   * from driving the bridge, including through a WebSocket that CORS never
-   * inspects.
-   * @param request - the inbound HTTP or upgrade request.
-   * @returns true when the request may be forwarded.
-   */
-  function admitted(request) {
-    if (admittedHosts === null || admittedOrigins === null) return false
-    const host = request.headers.host
-    if (typeof host !== 'string' || !admittedHosts.has(host.toLowerCase())) return false
-    const origin = request.headers.origin
-    if (typeof origin !== 'string' || origin === '') return true
-    return admittedOrigins.has(origin.toLowerCase())
   }
 
   /** Trade the process token for the browser session cookie, once per failure. */
@@ -346,12 +303,8 @@ export function apply(ctx, config) {
 
   /** Proxy one WebSocket handshake with the same rewrites, then pipe raw bytes. */
   function forwardUpgrade(request, socket, head) {
-    if (target === null || admittedHosts === null) {
+    if (target === null) {
       socket.destroy()
-      return
-    }
-    if (!admitted(request)) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
       return
     }
     const lines = [`${request.method ?? 'GET'} ${request.url ?? '/'} HTTP/1.1`]
@@ -465,9 +418,6 @@ export function apply(ctx, config) {
       target = null
       return
     }
-    const published = publishedAuthorities()
-    admittedHosts = published.authorities
-    admittedOrigins = published.origins
     failure = null
     const mine = generation
     let attempts = 0
@@ -476,10 +426,6 @@ export function apply(ctx, config) {
       const created = http.createServer((request, response) => {
         if (target === null) {
           respond(response, 503, { error: '端口转发尚未就绪' })
-          return
-        }
-        if (!admitted(request)) {
-          respond(response, 403, { error: '请求的 Host 或 Origin 不属于本机的局域网地址' })
           return
         }
         keepDoorOpen()
@@ -535,8 +481,6 @@ export function apply(ctx, config) {
     cookie = null
     exchanging = null
     target = null
-    admittedHosts = null
-    admittedOrigins = null
     failure = null
     if (retryTimer !== null) {
       clearTimeout(retryTimer)

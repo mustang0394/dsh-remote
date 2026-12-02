@@ -225,6 +225,7 @@ window.__ModuleLoader__.load({
               style: input, type: 'number', min: 0, max: 65535, value: form.upstreamPort,
               onChange: (event) => setForm({ ...form, upstreamPort: event.target.value }),
             })),
+
           h('div', { style: row },
             h('span', { style: label }, t('upstream')),
             h('span', { style: mono }, state.upstream ?? '-')),
