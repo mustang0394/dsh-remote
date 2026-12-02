@@ -1,0 +1,10 @@
+# Loader rows contributed by dsh-lan-bridge. The plugin owns its own listener
+# and is off until the user turns it on in Settings → LAN access; nothing here
+# overrides the shipped webserver row.
+- insert:
+    - id: lan-bridge
+      name: dsh-lan-bridge
+      config:
+        enabled: false
+        listenHost: 0.0.0.0
+        listenPort: 33208

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "局域网访问",
+    "description": "把只监听 127.0.0.1 的 DSH Web 服务发布到局域网：插件自建监听器并反向代理，转发时代为完成令牌认证，局域网设备无需携带 token。",
+    "detail": "docs/DETAIL.md"
+  }
+}

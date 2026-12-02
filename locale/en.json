@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "LAN access",
+    "description": "Publishes the loopback-only DSH Web GUI on the LAN: the plugin owns a listener, reverse-proxies to the loopback origin, and completes browser authentication on the way so LAN devices never carry the token.",
+    "detail": "docs/DETAIL.md"
+  }
+}
